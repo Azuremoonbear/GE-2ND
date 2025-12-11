@@ -2,15 +2,16 @@ using UnityEngine;
 
 public class PlayerController : MonoBehaviour
 {
-    [Header("Movement")]
-    public float moveSpeed = 6f; // 속도를 조금 올렸습니다
-    public float jumpForce = 1.5f; // 점프 높이 조절
-    public float gravity = -25f; // 중력을 더 강하게 (낙하감 개선)
+    [Header("Movement Settings")]
+    public float walkSpeed = 5f;      // 걷기 속도 (기존 moveSpeed 대체)
+    public float sprintSpeed = 10f;   // 달리기 속도 (추가됨)
+    public float jumpForce = 1.5f;
+    public float gravity = -20f;
 
     [Header("Ground Check")]
-    public Transform groundCheck; // 발바닥 위치 (빈 오브젝트)
-    public float groundDistance = 0.4f; // 감지 반경
-    public LayerMask groundMask; // 땅으로 인식할 레이어
+    public Transform groundCheck;
+    public float groundDistance = 0.4f;
+    public LayerMask groundMask;
     bool isGrounded;
 
     [Header("Camera System")]
@@ -22,7 +23,7 @@ public class PlayerController : MonoBehaviour
     public float lookXLimit = 85f;
 
     private CharacterController characterController;
-    private Vector3 velocity;
+    private Vector3 velocity; // 중력(Y축) 계산용 벡터
     private float rotationX = 0;
     private bool isFirstPerson = true;
 
@@ -36,19 +37,21 @@ public class PlayerController : MonoBehaviour
 
     void Update()
     {
-        // 1. 바닥 감지 (Physics.CheckSphere 사용)
-        // groundCheck 위치에 보이지 않는 공을 만들어 groundMask에 닿는지 확인
+        // 1. 바닥 감지
         isGrounded = Physics.CheckSphere(groundCheck.position, groundDistance, groundMask);
 
-        // 땅에 있을 때 y 속도 초기화 (계속 떨어지는 가속도 방지)
         if (isGrounded && velocity.y < 0)
         {
-            velocity.y = -2f; // -2f 정도로 눌러줘야 접지가 잘 됩니다.
+            velocity.y = -2f;
         }
 
+        // 2. 이동 및 달리기 처리
         Move();
+
+        // 3. 시선 처리
         Look();
-        
+
+        // 4. 시점 변환
         if (Input.GetKeyDown(viewSwitchKey))
         {
             isFirstPerson = !isFirstPerson;
@@ -58,25 +61,40 @@ public class PlayerController : MonoBehaviour
 
     void Move()
     {
-        float moveX = Input.GetAxis("Horizontal");
-        float moveZ = Input.GetAxis("Vertical");
+        // 1. 입력 및 방향 계산
+        float x = Input.GetAxis("Horizontal");
+        float z = Input.GetAxis("Vertical");
 
-        Vector3 moveDir = transform.right * moveX + transform.forward * moveZ;
-        characterController.Move(moveDir * moveSpeed * Time.deltaTime);
+        Vector3 moveDir = transform.right * x + transform.forward * z;
 
-        // 점프 로직
+        // 대각선 이동 속도 보정
+        if (moveDir.magnitude > 1f) moveDir.Normalize();
+
+        // 2. 달리기 속도 결정
+        float currentSpeed = walkSpeed;
+        if (Input.GetKey(KeyCode.LeftShift) && moveDir.magnitude > 0.1f)
+        {
+            currentSpeed = sprintSpeed;
+        }
+
+        // 3. 점프 및 중력 계산 (Y축)
         if (Input.GetButtonDown("Jump") && isGrounded)
         {
-            // 물리 공식: v = sqrt(h * -2 * g)
+            // 점프 공식: v = sqrt(h * -2 * g)
             velocity.y = Mathf.Sqrt(jumpForce * -2f * gravity);
         }
 
         // 중력 적용
         velocity.y += gravity * Time.deltaTime;
-        characterController.Move(velocity * Time.deltaTime);
+
+        // 4. 핵심 수정: 수평 이동과 수직 이동을 합쳐서 한 번에 적용
+        // (방향 * 속도) + (위쪽 방향 * 수직 속도)
+        Vector3 finalVelocity = (moveDir * currentSpeed) + (Vector3.up * velocity.y);
+
+        // Move는 한 번만 호출!
+        characterController.Move(finalVelocity * Time.deltaTime);
     }
 
-    // ... (Look, UpdateViewMode 함수는 이전과 동일)
     void Look()
     {
         rotationX += -Input.GetAxis("Mouse Y") * mouseSensitivity;
